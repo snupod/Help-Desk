@@ -34,6 +34,16 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
 - Keep tests straightforward and focused on app behavior. Write HTTP feature tests (`app.get`, `app.post`, etc.) with subsystem fakes (`queue::fake`, `mail::fake`, etc.), and test jobs, listeners, and scheduled logic directly in their own test files. Verify changes with real tests rather than throwaway scripts, and do not test framework behavior itself.
 
+## Versi dan tag Git (setiap push ke GitLab/GitHub)
+
+Setiap push wajib menyertakan versi dan tag:
+
+- Format Semantic Versioning `MAJOR.MINOR.PATCH`: MAJOR untuk perubahan tidak kompatibel, MINOR untuk fitur baru yang kompatibel, PATCH untuk perbaikan bug/keamanan/optimasi.
+- Sebelum rilis stabil, tambahkan tanda hubung: `1.0.0-alpha.1` (uji internal), `1.0.0-beta.2` (uji pengguna terbatas), `1.0.0-rc.1` (kandidat rilis). Build metadata opsional: `1.0.0+build.45`.
+- Selama pengembangan awal mulai dari `0.1.0`; push pertama proyek memakai `0.1.0-alpha.1` (tag: `v0.1.0-alpha.1`).
+- Awalan `v` hanya untuk nama tag di Git atau judul rilis (`v1.2.0`); berkas konfigurasi (mis. `Cargo.toml`) menulis angka saja (`1.2.0`).
+- Reset angka di kanan ke 0 setiap angka kiri naik: `1.2.5` → `1.3.0`, `1.3.0` → `2.0.0`.
+
 ## Skills
 
 Load the relevant skill under `.agents/skills/` when working on these areas:
