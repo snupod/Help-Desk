@@ -5,27 +5,24 @@ use crate::models::{Role, User};
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
-    create!([
-        User {
-            name: "Pelanggan Uji",
-            email: "customer@helpdesk.test",
-            password: "password123",
-            role: Role::Customer,
-        },
-        User {
-            name: "Agen Uji",
-            email: "support@helpdesk.test",
-            password: "password123",
-            role: Role::Agent,
-        },
-        User {
-            name: "Admin Uji",
-            email: "admin@helpdesk.test",
-            password: "password123",
-            role: Role::Admin,
-        },
-    ])
-    .await?;
+    let akun = [
+        ("Pelanggan Uji", "customer@helpdesk.test", Role::Customer),
+        ("Agen Uji", "support@helpdesk.test", Role::Agent),
+        ("Admin Uji", "admin@helpdesk.test", Role::Admin),
+    ];
+
+    for (nama, email, role) in akun {
+        User::first_or_create(
+            User::email.eq(email),
+            create!(User {
+                name: nama,
+                password: "password123",
+                role,
+                ..
+            }),
+        )
+        .await?;
+    }
 
     Ok(())
 }

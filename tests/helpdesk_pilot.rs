@@ -248,6 +248,16 @@ async fn strangers_cannot_post_to_someone_elses_conversation(app: Application) -
 }
 
 #[laravel::test]
+async fn the_default_seeder_is_idempotent(app: Application) -> laravel::Result<()> {
+    app.command("db:seed").await.assert_successful();
+    app.command("db:seed").await.assert_successful();
+
+    app.assert_database_count("users", 3).await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn guests_cannot_open_the_chat_stream(app: Application) -> laravel::Result<()> {
     let customer = User::factory().create().await?;
 
