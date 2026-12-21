@@ -26,6 +26,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
+                    .append(crate::http::middleware::demo::setelah_keluar)
                     .append(example_middleware);
             });
         })
