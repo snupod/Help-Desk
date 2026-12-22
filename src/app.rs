@@ -24,6 +24,10 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            // nginx di server yang sama meneruskan permintaan; percaya header
+            // X-Forwarded-* dari 127.0.0.1 agar skema https dan IP klien terbaca benar.
+            middleware.trust_proxies(["127.0.0.1"]);
+
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(crate::http::middleware::demo::setelah_keluar)
