@@ -1,5 +1,6 @@
 pub mod demo;
 mod handle_inertia_requests;
+pub mod webhook_signatures;
 
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;

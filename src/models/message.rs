@@ -23,6 +23,7 @@ pub struct Message {
     pub sender_id: Option<u64>,
     pub sender_name: Option<String>,
     pub content: String,
+    pub external_id: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

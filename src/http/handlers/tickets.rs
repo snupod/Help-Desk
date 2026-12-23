@@ -1,8 +1,14 @@
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use serde::{Deserialize, Serialize};
 
-use crate::models::{Priority, Ticket, TicketPolicy, TicketStatus, User};
+use crate::jobs::NotifyDiscordTicket;
+use crate::models::{
+    CannedResponse, Priority, Role, Tag, Ticket, TicketEvent, TicketEventKind, TicketPolicy, TicketReply, TicketStatus,
+    User,
+};
+use crate::services::tickets as ticket_service;
 
 #[laravel::input(fills = Ticket)]
 #[validate(authenticated)]
@@ -24,18 +30,86 @@ pub struct UpdateTicket {
     pub status: TicketStatus,
     #[validate(required)]
     pub priority: Priority,
+    pub agent_id: Option<u64>,
 }
 
-pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
-    let mut query = Ticket::query().latest(Ticket::created_at);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum InboxFilter {
+    #[default]
+    All,
+    Mine,
+    Unassigned,
+    Closed,
+}
+
+#[derive(Serialize)]
+#[laravel::query]
+pub struct TicketFilters {
+    status: Option<TicketStatus>,
+    priority: Option<Priority>,
+    inbox: Option<InboxFilter>,
+    q: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct TicketCounts {
+    pub all: u64,
+    pub open: u64,
+    pub in_progress: u64,
+    pub resolved: u64,
+    pub closed: u64,
+    pub mine: u64,
+    pub unassigned: u64,
+}
+
+pub async fn index(
+    Authenticated(user): Authenticated<User>,
+    Query(filters): Query<TicketFilters>,
+) -> laravel::Result<Page> {
+    let mut query = Ticket::query().latest(Ticket::updated_at);
 
     if !user.is_staff() {
         query = query.filter(Ticket::customer_id.eq(user.id));
     }
 
+    if let Some(status) = filters.status {
+        query = query.filter(Ticket::status.eq(status));
+    }
+
+    if let Some(priority) = filters.priority {
+        query = query.filter(Ticket::priority.eq(priority));
+    }
+
+    match filters.inbox {
+        Some(InboxFilter::Mine) => query = query.filter(Ticket::agent_id.eq(user.id)),
+        Some(InboxFilter::Unassigned) => query = query.filter(Ticket::agent_id.is_null()),
+        Some(InboxFilter::Closed) => query = query.filter(Ticket::status.eq(TicketStatus::Closed)),
+        _ => {}
+    }
+
+    if let Some(search) = filters.q.as_deref().map(str::trim).filter(|search| !search.is_empty()) {
+        query = query.filter(Ticket::subject.contains(search) | Ticket::description.contains(search));
+    }
+
     let tickets = query.get().await?;
 
-    Ok(inertia::render("Tickets/Index", props! { tickets }))
+    let counts = TicketCounts {
+        all: count_tickets(&user, None, None).await?,
+        open: count_tickets(&user, Some(TicketStatus::Open), None).await?,
+        in_progress: count_tickets(&user, Some(TicketStatus::InProgress), None).await?,
+        resolved: count_tickets(&user, Some(TicketStatus::Resolved), None).await?,
+        closed: count_tickets(&user, None, Some(InboxFilter::Closed)).await?,
+        mine: count_tickets(&user, None, Some(InboxFilter::Mine)).await?,
+        unassigned: count_tickets(&user, None, Some(InboxFilter::Unassigned)).await?,
+    };
+
+    let agents = staff_members().await?;
+
+    Ok(inertia::render(
+        "Tickets/Index",
+        props! { tickets, filters, counts, agents },
+    ))
 }
 
 pub async fn create() -> Page {
@@ -52,14 +126,62 @@ pub async fn store(
     })
     .await?;
 
+    ticket_service::record_event(
+        ticket.id,
+        Some(user.id),
+        TicketEventKind::Created,
+        None,
+        Some(&ticket.subject),
+    )
+    .await?;
+
+    NotifyDiscordTicket { ticket_id: ticket.id }.dispatch().await?;
+
+    crate::events::announce_ticket(&ticket).await;
+
     Ok(redirect!(show, &ticket))
 }
 
 pub async fn show(Authenticated(user): Authenticated<User>, ticket: Ticket) -> laravel::Result<Page> {
-    let user: &User = &user;
-    user.authorize(TicketPolicy::view, &ticket).await?;
+    let user_ref: &User = &user;
+    user_ref.authorize(TicketPolicy::view, &ticket).await?;
 
-    Ok(inertia::render("Tickets/Show", props! { ticket }))
+    let mut replies_query = TicketReply::query()
+        .filter(TicketReply::ticket_id.eq(ticket.id))
+        .order_by(TicketReply::created_at)
+        .order_by(TicketReply::id);
+
+    if !user.is_staff() {
+        replies_query = replies_query.filter(TicketReply::is_internal.eq(false));
+    }
+
+    let replies = replies_query.get().await?;
+
+    let events = TicketEvent::query()
+        .filter(TicketEvent::ticket_id.eq(ticket.id))
+        .order_by(TicketEvent::created_at)
+        .order_by(TicketEvent::id)
+        .get()
+        .await?;
+
+    let agents = staff_members().await?;
+
+    let tags = if user.is_staff() {
+        ticket.tags().query().order_by(Tag::name).get().await?
+    } else {
+        Vec::new()
+    };
+
+    let canned_responses = if user.is_staff() {
+        CannedResponse::query().order_by(CannedResponse::title).get().await?
+    } else {
+        Vec::new()
+    };
+
+    Ok(inertia::render(
+        "Tickets/Show",
+        props! { ticket, replies, events, agents, tags, canned_responses },
+    ))
 }
 
 pub async fn update(
@@ -67,14 +189,99 @@ pub async fn update(
     mut ticket: Ticket,
     Valid(input): Valid<UpdateTicket>,
 ) -> laravel::Result<Redirect> {
-    let user: &User = &user;
-    user.authorize(TicketPolicy::update, &ticket).await?;
+    let user_ref: &User = &user;
+    user_ref.authorize(TicketPolicy::update, &ticket).await?;
+
+    if let Some(agent_id) = input.agent_id
+        && User::find(agent_id).await?.is_none()
+    {
+        laravel::abort!(422, "Agen tidak ditemukan.");
+    }
+
+    let old_status = ticket.status;
+    let old_priority = ticket.priority;
+    let old_agent = ticket.agent_id;
+
+    let resolved_at = if matches!(input.status, TicketStatus::Resolved | TicketStatus::Closed) {
+        ticket.resolved_at.or(Some(laravel::now().timestamp()))
+    } else {
+        None
+    };
 
     update!(ticket {
         status: input.status,
         priority: input.priority,
+        agent_id: input.agent_id,
+        resolved_at,
     })
     .await?;
 
+    if old_status != ticket.status {
+        ticket_service::record_event(
+            ticket.id,
+            Some(user.id),
+            TicketEventKind::StatusChanged,
+            Some(old_status.label()),
+            Some(ticket.status.label()),
+        )
+        .await?;
+    }
+
+    if old_priority != ticket.priority {
+        ticket_service::record_event(
+            ticket.id,
+            Some(user.id),
+            TicketEventKind::PriorityChanged,
+            Some(old_priority.label()),
+            Some(ticket.priority.label()),
+        )
+        .await?;
+    }
+
+    if old_agent != ticket.agent_id {
+        let old = old_agent.map(|id| id.to_string());
+        let new = ticket.agent_id.map(|id| id.to_string());
+
+        ticket_service::record_event(
+            ticket.id,
+            Some(user.id),
+            TicketEventKind::Assigned,
+            old.as_deref(),
+            new.as_deref(),
+        )
+        .await?;
+    }
+
+    crate::events::announce_ticket(&ticket).await;
+
     Ok(redirect!(show, &ticket))
+}
+
+async fn staff_members() -> laravel::Result<Vec<User>> {
+    User::query()
+        .filter(User::role.eq(Role::Agent) | User::role.eq(Role::Admin))
+        .order_by(User::name)
+        .get()
+        .await
+}
+
+async fn count_tickets(user: &User, status: Option<TicketStatus>, inbox: Option<InboxFilter>) -> laravel::Result<u64> {
+    let mut query = Ticket::query();
+
+    if !user.is_staff() {
+        query = query.filter(Ticket::customer_id.eq(user.id));
+    }
+
+    if let Some(status) = status {
+        query = query.filter(Ticket::status.eq(status));
+    }
+
+    match inbox {
+        Some(InboxFilter::Mine) => query = query.filter(Ticket::agent_id.eq(user.id)),
+        Some(InboxFilter::Unassigned) => query = query.filter(Ticket::agent_id.is_null()),
+        Some(InboxFilter::Closed) => query = query.filter(Ticket::status.eq(TicketStatus::Closed)),
+        _ => {}
+    }
+
+    query.count().await
 }

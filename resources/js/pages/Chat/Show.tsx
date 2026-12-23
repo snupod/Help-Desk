@@ -1,14 +1,27 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { Bot, Headset, LifeBuoy, Send, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
+import { ConversationStatusBadge } from '../../components/badges';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { Input } from '../../components/ui/input';
 import AppLayout from '../../layouts/AppLayout';
-import { conversationStatusLabel, type Conversation, type Message, type PilotUser } from '../../types';
+import { cn } from '../../lib/utils';
+import type { Conversation, Message, PilotUser } from '../../types';
 
 interface Props {
     conversation: Conversation;
     messages: Message[];
 }
+
+const senderLabel: Record<Message['sender_type'], string> = {
+    customer: 'Pelanggan',
+    agent: 'Agen',
+    bot: 'Chatbot',
+    system: 'Sistem',
+};
 
 export default function Show({ conversation, messages }: Props) {
     const page = usePage<{ user: PilotUser | null }>();
@@ -17,6 +30,7 @@ export default function Show({ conversation, messages }: Props) {
 
     const [liveMessages, setLiveMessages] = useState<Message[]>([]);
     const [streamState, setStreamState] = useState('menghubungkan');
+    const bottomRef = useRef<HTMLDivElement>(null);
 
     const form = useForm({ content: '' });
 
@@ -49,6 +63,10 @@ export default function Show({ conversation, messages }: Props) {
         return () => source.close();
     }, [conversation.id, appendLive]);
 
+    useEffect(() => {
+        bottomRef.current?.scrollIntoView({ block: 'end' });
+    }, [allMessages.length]);
+
     function submit(event: FormEvent) {
         event.preventDefault();
         form.post(`/chat/${conversation.id}/messages`, {
@@ -57,83 +75,110 @@ export default function Show({ conversation, messages }: Props) {
         });
     }
 
+    const connected = streamState === 'terhubung';
+
     return (
         <AppLayout>
-            <Head title={`Chat #${conversation.id} — HelpDesk Pilot`} />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h1 className="text-2xl font-bold">Percakapan #{conversation.id}</h1>
-                    <p className="mt-1 text-sm text-slate-500">
-                        Status: {conversationStatusLabel[conversation.status]} · SSE: {streamState}
-                    </p>
+            <Head title={`Chat #${conversation.id} — Help Desk`} />
+
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h1 className="text-2xl font-semibold tracking-tight">Percakapan #{conversation.id}</h1>
+                        <ConversationStatusBadge status={conversation.status} />
+                        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                            <span
+                                className={cn(
+                                    'size-2 rounded-full',
+                                    connected ? 'bg-success' : 'animate-pulse bg-warning',
+                                )}
+                            />
+                            SSE {streamState}
+                        </span>
+                    </div>
                 </div>
                 <div className="flex gap-2">
                     {user?.id === conversation.customer_id && conversation.status === 'bot' && (
-                        <button
-                            type="button"
+                        <Button
+                            variant="secondary"
                             onClick={() =>
                                 router.post(`/chat/${conversation.id}/escalate`, {}, { preserveScroll: true })
                             }
-                            className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600"
                         >
+                            <Headset />
                             Bicara dengan agen
-                        </button>
+                        </Button>
                     )}
                     {isStaff && conversation.status !== 'active' && (
-                        <button
-                            type="button"
+                        <Button
                             onClick={() => router.post(`/chat/${conversation.id}/claim`, {}, { preserveScroll: true })}
-                            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
                         >
+                            <ShieldCheck />
                             Klaim sebagai agen
-                        </button>
+                        </Button>
                     )}
                 </div>
             </div>
 
-            <div className="mt-6 space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-                {allMessages.length === 0 ? (
-                    <p className="text-slate-500">Belum ada pesan. Tulis pertanyaan pertama Anda.</p>
-                ) : (
-                    allMessages.map((message) => {
-                        const mine = message.sender_type === 'customer';
-                        return (
-                            <div key={message.id} className={mine ? 'flex justify-end' : 'flex justify-start'}>
-                                <div
-                                    className={
-                                        mine
-                                            ? 'max-w-[75%] rounded-2xl rounded-br-sm bg-blue-600 px-4 py-2 text-white'
-                                            : 'max-w-[75%] rounded-2xl rounded-bl-sm bg-slate-100 px-4 py-2 dark:bg-slate-800'
-                                    }
-                                >
-                                    <p className="text-xs font-semibold opacity-80">
-                                        {message.sender_name ?? message.sender_type}
-                                    </p>
-                                    <p className="whitespace-pre-wrap">{message.content}</p>
-                                </div>
-                            </div>
-                        );
-                    })
-                )}
-            </div>
+            <Card className="flex h-[60vh] flex-col gap-0 overflow-hidden py-0">
+                <div className="flex-1 space-y-4 overflow-y-auto p-4">
+                    {allMessages.length === 0 ? (
+                        <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                            <LifeBuoy className="size-8" />
+                            <p>Belum ada pesan. Tulis pertanyaan pertama Anda.</p>
+                        </div>
+                    ) : (
+                        allMessages.map((message) => <Bubble key={message.id} message={message} />)
+                    )}
+                    <div ref={bottomRef} />
+                </div>
 
-            <form onSubmit={submit} className="mt-4 flex gap-2">
-                <input
-                    type="text"
-                    value={form.data.content}
-                    onChange={(event) => form.setData('content', event.target.value)}
-                    placeholder="Tulis pesan…"
-                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-700 dark:bg-slate-800"
-                />
-                {form.errors.content && <p className="text-sm text-red-600">{form.errors.content}</p>}
-                <button
-                    type="submit"
-                    disabled={form.processing || !form.data.content.trim()}
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
-                >
-                    Kirim
-                </button>
-            </form>
+                <form onSubmit={submit} className="flex items-center gap-2 border-t bg-card p-3">
+                    <Input
+                        type="text"
+                        value={form.data.content}
+                        onChange={(event) => form.setData('content', event.target.value)}
+                        placeholder="Tulis pesan…"
+                        aria-invalid={Boolean(form.errors.content)}
+                        className="flex-1"
+                    />
+                    <Button type="submit" size="icon" disabled={form.processing || !form.data.content.trim()}>
+                        <Send />
+                    </Button>
+                </form>
+                {form.errors.content && <p className="px-3 pb-2 text-sm text-destructive">{form.errors.content}</p>}
+            </Card>
         </AppLayout>
+    );
+}
+
+function Bubble({ message }: { message: Message }) {
+    if (message.sender_type === 'system') {
+        return <p className="text-center text-xs text-muted-foreground">{message.content}</p>;
+    }
+
+    const mine = message.sender_type === 'customer';
+
+    return (
+        <div className={cn('flex gap-2', mine ? 'justify-end' : 'justify-start')}>
+            {!mine && (
+                <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                    {message.sender_type === 'bot' ? <Bot className="size-4" /> : <Headset className="size-4" />}
+                </span>
+            )}
+            <div
+                className={cn(
+                    'max-w-[75%] rounded-2xl px-4 py-2 text-sm',
+                    mine
+                        ? 'rounded-br-sm bg-primary text-primary-foreground'
+                        : 'rounded-bl-sm bg-muted text-foreground',
+                )}
+            >
+                <p className="text-xs font-semibold opacity-70">
+                    {message.sender_name ?? senderLabel[message.sender_type]}
+                </p>
+                <p className="whitespace-pre-wrap">{message.content}</p>
+            </div>
+        </div>
     );
 }

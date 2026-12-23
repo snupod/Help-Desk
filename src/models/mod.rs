@@ -1,9 +1,21 @@
+mod canned_response;
 mod conversation;
+mod integration_identity;
+mod integration_log;
 mod message;
+mod tag;
 mod ticket;
+mod ticket_event;
+mod ticket_reply;
 mod user;
 
-pub use conversation::{Conversation, ConversationFactory, ConversationPolicy, ConversationStatus};
+pub use canned_response::CannedResponse;
+pub use conversation::{Conversation, ConversationFactory, ConversationPolicy, ConversationStatus, IntegrationChannel};
+pub use integration_identity::{IntegrationIdentity, IntegrationProvider};
+pub use integration_log::{IntegrationDirection, IntegrationLog, IntegrationLogStatus};
 pub use message::{Message, MessageFactory, SenderType};
+pub use tag::Tag;
 pub use ticket::{Priority, Ticket, TicketFactory, TicketPolicy, TicketStatus};
+pub use ticket_event::{TicketEvent, TicketEventKind};
+pub use ticket_reply::TicketReply;
 pub use user::{Role, User, UserFactory};

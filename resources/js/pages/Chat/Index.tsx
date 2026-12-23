@@ -1,45 +1,80 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { MessagesSquare, Plus } from 'lucide-react';
 
+import { ConversationStatusBadge } from '../../components/badges';
+import EmptyState from '../../components/empty-state';
+import PageHeader from '../../components/page-header';
+import { Button } from '../../components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import AppLayout from '../../layouts/AppLayout';
-import { conversationStatusLabel, type Conversation } from '../../types';
+import type { Conversation } from '../../types';
+import { useListStream } from '../../use-list-stream';
 
 interface Props {
     conversations: Conversation[];
 }
 
+const LIST_PROPS = ['conversations'];
+
+function formatDate(value: string) {
+    return new Date(value).toLocaleString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
 export default function Index({ conversations }: Props) {
+    useListStream('/stream/conversations', LIST_PROPS);
+
     return (
         <AppLayout>
-            <Head title="Chat — HelpDesk Pilot" />
-            <div className="flex items-center justify-between">
-                <h1 className="text-2xl font-bold">Live chat</h1>
-                <button
-                    type="button"
-                    onClick={() => router.post('/chat')}
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                >
-                    Percakapan baru
-                </button>
-            </div>
+            <Head title="Chat — Help Desk" />
+
+            <PageHeader
+                title="Live chat"
+                description="Percakapan pelanggan dengan chatbot dan agen."
+                action={
+                    <Button onClick={() => router.post('/chat')}>
+                        <Plus />
+                        Percakapan baru
+                    </Button>
+                }
+            />
 
             {conversations.length === 0 ? (
-                <p className="mt-6 text-slate-500">Belum ada percakapan. Klik “Percakapan baru” untuk mulai.</p>
+                <EmptyState
+                    icon={<MessagesSquare />}
+                    title="Belum ada percakapan"
+                    description="Klik “Percakapan baru” untuk memulai."
+                    action={
+                        <Button variant="outline" onClick={() => router.post('/chat')}>
+                            Mulai percakapan
+                        </Button>
+                    }
+                />
             ) : (
-                <ul className="mt-6 space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                     {conversations.map((conversation) => (
-                        <li key={conversation.id}>
-                            <Link
-                                href={`/chat/${conversation.id}`}
-                                className="block rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-blue-400 dark:border-slate-800 dark:bg-slate-900"
-                            >
-                                <span className="font-semibold">Percakapan #{conversation.id}</span>
-                                <span className="mt-1 block text-sm text-slate-500">
-                                    Status: {conversationStatusLabel[conversation.status]}
-                                </span>
-                            </Link>
-                        </li>
+                        <Link key={conversation.id} href={`/chat/${conversation.id}`} className="group">
+                            <Card className="h-full transition-colors group-hover:border-primary/50">
+                                <CardHeader className="flex-row items-center justify-between gap-3">
+                                    <CardTitle className="flex items-center gap-2">
+                                        <span className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                            <MessagesSquare className="size-4" />
+                                        </span>
+                                        Percakapan #{conversation.id}
+                                    </CardTitle>
+                                    <ConversationStatusBadge status={conversation.status} />
+                                </CardHeader>
+                                <CardContent className="text-sm text-muted-foreground">
+                                    Dibuat {formatDate(conversation.created_at)}
+                                </CardContent>
+                            </Card>
+                        </Link>
                     ))}
-                </ul>
+                </div>
             )}
         </AppLayout>
     );

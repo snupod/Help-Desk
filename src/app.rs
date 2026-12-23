@@ -21,6 +21,7 @@ pub fn configure() -> ApplicationBuilder {
                 .web(routes::web::routes)
                 .api(routes::api::routes)
                 .channels(routes::channels::routes)
+                .routes(routes::webhooks::routes)
                 .health("/up");
         })
         .with_middleware(|middleware, _| {

@@ -175,25 +175,57 @@ pub async fn pulihkan() -> laravel::Result<()> {
         ));
     }
 
-    let mut sql = String::from("SET FOREIGN_KEY_CHECKS=0;");
+    let koneksi = db::default_connection()?;
+    koneksi
+        .query(AssertSqlSafe("SET FOREIGN_KEY_CHECKS=0"))
+        .unprepared()
+        .await?;
+
+    let hasil = pulihkan_tabel(&koneksi, &semua, &baseline).await;
+
+    // Pemeriksaan kunci asing tidak boleh tertinggal mati di koneksi itu.
+    let _ = koneksi
+        .query(AssertSqlSafe("SET FOREIGN_KEY_CHECKS=1"))
+        .unprepared()
+        .await;
+
+    hasil
+}
+
+async fn pulihkan_tabel(koneksi: &db::Connection, semua: &[String], baseline: &[String]) -> laravel::Result<()> {
     for nama in TABEL_RUNTIME
         .iter()
         .filter(|nama| semua.iter().any(|t| t.as_str() == **nama))
     {
         pastikan_nama(nama)?;
-        sql.push_str(&format!("TRUNCATE TABLE `{nama}`;"));
+        jalankan_satu(koneksi, &format!("TRUNCATE TABLE `{nama}`"), nama).await?;
     }
-    for salinan in &baseline {
+
+    for salinan in baseline {
         let nama = salinan.strip_prefix(AWALAN).unwrap_or_default();
         pastikan_nama(nama)?;
         pastikan_nama(salinan)?;
-        sql.push_str(&format!(
-            "TRUNCATE TABLE `{nama}`;INSERT INTO `{nama}` SELECT * FROM `{salinan}`;"
-        ));
-    }
-    sql.push_str("SET FOREIGN_KEY_CHECKS=1;");
 
-    jalankan(sql).await
+        jalankan_satu(koneksi, &format!("TRUNCATE TABLE `{nama}`"), nama).await?;
+        jalankan_satu(
+            koneksi,
+            &format!("INSERT INTO `{nama}` SELECT * FROM `{salinan}`"),
+            nama,
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
+async fn jalankan_satu(koneksi: &db::Connection, sql: &str, nama: &str) -> laravel::Result<()> {
+    koneksi
+        .query(AssertSqlSafe(sql.to_string()))
+        .unprepared()
+        .await
+        .map_err(|galat| laravel::Error::msg(format!("gagal memulihkan tabel `{nama}`: {galat}")))?;
+
+    Ok(())
 }
 
 #[cfg(test)]

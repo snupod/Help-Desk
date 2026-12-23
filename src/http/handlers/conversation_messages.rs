@@ -1,7 +1,11 @@
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::models::{Conversation, ConversationPolicy, ConversationStatus, Message, SenderType, User};
+use crate::actions;
+use crate::jobs::{SendDiscordMessage, SendWhatsAppMessage};
+use crate::models::{
+    Conversation, ConversationPolicy, ConversationStatus, IntegrationChannel, Message, SenderType, User,
+};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -20,7 +24,7 @@ pub async fn store(
 
     let is_owner = conversation.customer_id == user.id;
 
-    create!(Message {
+    let message = create!(Message {
         conversation_id: conversation.id,
         sender_type: if is_owner {
             SenderType::Customer
@@ -33,32 +37,31 @@ pub async fn store(
     })
     .await?;
 
-    if is_owner && conversation.status == ConversationStatus::Bot {
-        let reply = bot_reply(&input.content);
+    crate::events::announce_message(&message, &conversation).await;
 
-        create!(Message {
-            conversation_id: conversation.id,
-            sender_type: SenderType::Bot,
-            sender_name: "Chatbot",
-            content: reply,
-        })
-        .await?;
+    mirror_to_channel(&conversation, message.id).await?;
+
+    if is_owner && conversation.status == ConversationStatus::Bot {
+        let reply = actions::support::bot_reply(&input.content);
+        let bot_message = actions::support::reply_as_bot(&conversation, &reply).await?;
+
+        mirror_to_channel(&conversation, bot_message.id).await?;
     }
 
     Ok(Redirect::back())
 }
 
-fn bot_reply(content: &str) -> String {
-    let text = content.to_lowercase();
-
-    if text.contains("jam") {
-        "Kami beroperasi 24 jam untuk chatbot; tim agen tersedia pada jam kerja yang tertera di halaman bantuan."
-            .to_string()
-    } else if text.contains("sandi") || text.contains("password") {
-        "Untuk mengatur ulang kata sandi, gunakan tautan \u{201c}Lupa kata sandi\u{201d} pada halaman masuk, atau buat tiket bila Anda terkunci dari akun.".to_string()
-    } else if text.contains("tiket") {
-        "Anda bisa membuat tiket resmi dari menu Tiket agar masalah ditindaklanjuti dengan nomor tiket dan status terpantau.".to_string()
-    } else {
-        "Maaf, saya belum menemukan jawaban yang cocok. Anda bisa menanyakan dengan kata lain, membuat tiket agar tim kami menindaklanjuti, atau berbicara langsung dengan agen.".to_string()
+/// Pesan yang ditulis dari antarmuka web ikut dikirim ke kanal asal percakapan.
+async fn mirror_to_channel(conversation: &Conversation, message_id: u64) -> laravel::Result<()> {
+    match conversation.channel {
+        IntegrationChannel::Whatsapp => {
+            SendWhatsAppMessage { message_id }.dispatch().await?;
+        }
+        IntegrationChannel::Discord => {
+            SendDiscordMessage { message_id }.dispatch().await?;
+        }
+        IntegrationChannel::Web => {}
     }
+
+    Ok(())
 }
