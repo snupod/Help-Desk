@@ -51,6 +51,12 @@ jobs:
               run: npm ci
 
             - name: Build assets
+              # Nilai publik untuk browser; disimpan sebagai repository variables.
+              env:
+                  VITE_REVERB_APP_KEY: ${{ vars.REVERB_APP_KEY }}
+                  VITE_REVERB_HOST: ${{ vars.REVERB_HOST }}
+                  VITE_REVERB_PORT: ${{ vars.REVERB_PORT }}
+                  VITE_REVERB_SCHEME: ${{ vars.REVERB_SCHEME }}
               run: npm run build
 
             - name: Paket rilis
@@ -121,6 +127,13 @@ jobs:
                   runuser -u helpdesk -- ./helpdesk demo:akun
                   runuser -u helpdesk -- ./helpdesk demo:persiapan --force
                   systemctl restart helpdesk.service helpdesk-queue.service
+                  # Reverb adalah proses terpisah; restart bila unit-nya ada di server.
+                  for unit in helpdesk-reverb reverb; do
+                      if systemctl cat "$unit.service" >/dev/null 2>&1; then
+                          systemctl restart "$unit.service"
+                          systemctl is-active --quiet "$unit.service"
+                      fi
+                  done
                   systemctl is-active --quiet helpdesk.service
                   rm -f "/tmp/helpdesk-$SHA.tar.gz"
                   SKRIP
