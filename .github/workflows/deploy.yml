@@ -51,12 +51,12 @@ jobs:
               run: npm ci
 
             - name: Build assets
-              # Nilai publik untuk browser; disimpan sebagai repository variables.
+              # Nilai publik untuk browser; repository variables menimpa default ini.
               env:
-                  VITE_REVERB_APP_KEY: ${{ vars.REVERB_APP_KEY }}
-                  VITE_REVERB_HOST: ${{ vars.REVERB_HOST }}
-                  VITE_REVERB_PORT: ${{ vars.REVERB_PORT }}
-                  VITE_REVERB_SCHEME: ${{ vars.REVERB_SCHEME }}
+                  VITE_REVERB_APP_KEY: ${{ vars.REVERB_APP_KEY || 'helpdesk-key' }}
+                  VITE_REVERB_HOST: ${{ vars.REVERB_HOST || 'helpdesk.snupod.web.id' }}
+                  VITE_REVERB_PORT: ${{ vars.REVERB_PORT || '443' }}
+                  VITE_REVERB_SCHEME: ${{ vars.REVERB_SCHEME || 'https' }}
               run: npm run build
 
             - name: Paket rilis
