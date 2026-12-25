@@ -192,10 +192,14 @@ pub async fn update(
     let user_ref: &User = &user;
     user_ref.authorize(TicketPolicy::update, &ticket).await?;
 
-    if let Some(agent_id) = input.agent_id
-        && User::find(agent_id).await?.is_none()
-    {
-        laravel::abort!(422, "Agen tidak ditemukan.");
+    if let Some(agent_id) = input.agent_id {
+        let Some(agent) = User::find(agent_id).await? else {
+            laravel::abort!(422, "Agen tidak ditemukan.");
+        };
+
+        if !agent.is_staff() || !agent.is_active {
+            laravel::abort!(422, "Pengguna yang dipilih bukan agen aktif.");
+        }
     }
 
     let old_status = ticket.status;
@@ -257,12 +261,26 @@ pub async fn update(
     Ok(redirect!(show, &ticket))
 }
 
-async fn staff_members() -> laravel::Result<Vec<User>> {
-    User::query()
+#[derive(serde::Serialize)]
+struct StaffMember {
+    id: u64,
+    name: String,
+}
+
+async fn staff_members() -> laravel::Result<Vec<StaffMember>> {
+    let users = User::query()
         .filter(User::role.eq(Role::Agent) | User::role.eq(Role::Admin))
         .order_by(User::name)
         .get()
-        .await
+        .await?;
+
+    Ok(users
+        .into_iter()
+        .map(|member| StaffMember {
+            id: member.id,
+            name: member.name,
+        })
+        .collect())
 }
 
 async fn count_tickets(user: &User, status: Option<TicketStatus>, inbox: Option<InboxFilter>) -> laravel::Result<u64> {

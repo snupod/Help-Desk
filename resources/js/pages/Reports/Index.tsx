@@ -123,8 +123,8 @@ export default function Index({ total, by_status, by_priority, daily, average_ra
                     {agent_load.length === 0 ? (
                         <p className="text-sm text-muted-foreground">Belum ada agen.</p>
                     ) : (
-                        agent_load.map((agent) => (
-                            <div key={agent.name} className="space-y-1.5">
+                        agent_load.map((agent, index) => (
+                            <div key={`${agent.name}-${index}`} className="space-y-1.5">
                                 <div className="flex items-center justify-between text-sm">
                                     <span className="font-medium">{agent.name}</span>
                                     <span className="text-muted-foreground">{agent.open} tiket</span>

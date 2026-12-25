@@ -22,7 +22,10 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
     let tickets_count = open_count + in_progress_count + resolved_count + closed_count;
 
     let breached_count = {
-        let mut query = Ticket::query().filter(Ticket::sla_breached_at.is_not_null());
+        let mut query = Ticket::query().filter(
+            Ticket::sla_breached_at.is_not_null()
+                & (Ticket::status.eq(TicketStatus::Open) | Ticket::status.eq(TicketStatus::InProgress)),
+        );
 
         if !user.is_staff() {
             query = query.filter(Ticket::customer_id.eq(user.id));

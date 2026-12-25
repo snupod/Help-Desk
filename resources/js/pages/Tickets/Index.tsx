@@ -1,6 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { ChevronRight, Inbox, Plus, Search, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { PriorityBadge, TicketStatusBadge } from '../../components/badges';
@@ -24,7 +24,7 @@ interface Props {
     agents: PilotUser[];
 }
 
-const LIST_PROPS = ['tickets'];
+const LIST_PROPS = ['tickets', 'counts'];
 
 function formatDate(value: string) {
     return new Date(value).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -35,6 +35,10 @@ export default function Index({ tickets, filters, counts, agents }: Props) {
 
     const [search, setSearch] = useState(filters.q ?? '');
     const activeInbox = filters.inbox ?? 'all';
+
+    useEffect(() => {
+        setSearch(filters.q ?? '');
+    }, [filters.q]);
 
     const inboxTabs = [
         { value: 'all', label: 'Semua', count: counts.all },

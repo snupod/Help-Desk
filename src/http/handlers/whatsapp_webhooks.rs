@@ -117,9 +117,49 @@ async fn process_message(message: IncomingMessage, display_name: String) -> lara
     let user = helpdesk::user_for_identity(IntegrationProvider::Whatsapp, &message.from, &display_name).await?;
     let conversation = helpdesk::conversation_for(&user, IntegrationChannel::Whatsapp, &message.from).await?;
 
-    let Some(_stored) =
-        helpdesk::record_customer_message(&conversation, &user.name, &content, Some(&message.id)).await?
-    else {
+    let stored = laravel::db::transaction(async |_tx| {
+        let Some(stored) =
+            helpdesk::record_customer_message(&conversation, &user.name, &content, Some(&message.id)).await?
+        else {
+            return Ok(None);
+        };
+
+        let reply = if helpdesk::is_ticket_request(&content) {
+            let ticket = helpdesk::create_ticket(
+                &user,
+                IntegrationChannel::Whatsapp,
+                &helpdesk::ticket_subject(&content),
+                &content,
+            )
+            .await?;
+
+            NotifyDiscordTicket { ticket_id: ticket.id }.dispatch().await?;
+
+            Some(format!(
+                "Tiket #{} sudah dibuat. Tim kami akan menindaklanjuti percakapan ini.",
+                ticket.id
+            ))
+        } else if conversation.status == ConversationStatus::Bot {
+            Some(actions::support::bot_reply(&content))
+        } else {
+            None
+        };
+
+        if let Some(reply) = reply {
+            let bot_message = actions::support::reply_as_bot(&conversation, &reply).await?;
+
+            SendWhatsAppMessage {
+                message_id: bot_message.id,
+            }
+            .dispatch()
+            .await?;
+        }
+
+        Ok(Some(stored))
+    })
+    .await?;
+
+    let Some(_stored) = stored else {
         integration_logs::record_quietly(
             integration_logs::LogEntry::inbound(IntegrationProvider::Whatsapp, "duplicate_message", &content)
                 .status(IntegrationLogStatus::Ignored)
@@ -138,37 +178,6 @@ async fn process_message(message: IncomingMessage, display_name: String) -> lara
             .conversation(conversation.id),
     )
     .await;
-
-    let reply = if helpdesk::is_ticket_request(&content) {
-        let ticket = helpdesk::create_ticket(
-            &user,
-            IntegrationChannel::Whatsapp,
-            &helpdesk::ticket_subject(&content),
-            &content,
-        )
-        .await?;
-
-        NotifyDiscordTicket { ticket_id: ticket.id }.dispatch().await?;
-
-        Some(format!(
-            "Tiket #{} sudah dibuat. Tim kami akan menindaklanjuti percakapan ini.",
-            ticket.id
-        ))
-    } else if conversation.status == ConversationStatus::Bot {
-        Some(actions::support::bot_reply(&content))
-    } else {
-        None
-    };
-
-    if let Some(reply) = reply {
-        let bot_message = actions::support::reply_as_bot(&conversation, &reply).await?;
-
-        SendWhatsAppMessage {
-            message_id: bot_message.id,
-        }
-        .dispatch()
-        .await?;
-    }
 
     Ok(())
 }

@@ -1,10 +1,12 @@
+use laravel::db;
 use laravel::hash::Password;
 use laravel::model::create;
 use laravel::str;
+use sha2::{Digest, Sha256};
 
 use crate::models::{
     Conversation, ConversationStatus, IntegrationChannel, IntegrationIdentity, IntegrationProvider, Message,
-    SenderType, Ticket, User,
+    SenderType, Ticket, TicketEventKind, User,
 };
 
 /// Temukan pengguna dari identitas kanal, atau buat akun baru untuk pelanggan tersebut.
@@ -27,22 +29,42 @@ pub async fn user_for_identity(
     } else {
         display_name.trim().to_string()
     };
+    let email = format!("{}@{}.local", email_local_part(external_id), provider_slug(provider));
 
-    let user = create!(User {
-        name: &name,
-        email: format!("{}@{}.local", email_local_part(external_id), provider_slug(provider)),
-        password: &password,
+    let created = db::transaction(async |_tx| {
+        let user = create!(User {
+            name: &name,
+            email: &email,
+            password: &password,
+        })
+        .await?;
+
+        create!(IntegrationIdentity {
+            provider,
+            external_id,
+            user_id: user.id,
+        })
+        .await?;
+
+        Ok(user)
     })
-    .await?;
+    .await;
 
-    create!(IntegrationIdentity {
-        provider,
-        external_id,
-        user_id: user.id,
-    })
-    .await?;
+    match created {
+        Ok(user) => Ok(user),
+        Err(err) if db::is_unique_violation(&err) => {
+            if let Some(identity) = IntegrationIdentity::query()
+                .filter(IntegrationIdentity::provider.eq(provider) & IntegrationIdentity::external_id.eq(external_id))
+                .first()
+                .await?
+            {
+                return User::find_or_fail(identity.user_id).await;
+            }
 
-    Ok(user)
+            Err(err)
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Percakapan terbuka terakhir untuk kanal yang sama, atau percakapan baru.
@@ -90,14 +112,19 @@ pub async fn record_customer_message(
         return Ok(None);
     }
 
-    let message = create!(Message {
+    let message = match create!(Message {
         conversation_id: conversation.id,
         sender_type: SenderType::Customer,
         sender_name: customer_name,
         content,
         external_id,
     })
-    .await?;
+    .await
+    {
+        Ok(message) => message,
+        Err(err) if external_id.is_some() && db::is_unique_violation(&err) => return Ok(None),
+        Err(err) => return Err(err),
+    };
 
     crate::events::announce_message(&message, conversation).await;
 
@@ -116,6 +143,15 @@ pub async fn create_ticket(
         subject: truncate_chars(subject, 255),
         description,
     })
+    .await?;
+
+    crate::services::tickets::record_event(
+        ticket.id,
+        Some(customer.id),
+        TicketEventKind::Created,
+        None,
+        Some(&ticket.subject),
+    )
     .await?;
 
     crate::events::announce_ticket(&ticket).await;
@@ -162,11 +198,16 @@ fn email_local_part(external_id: &str) -> String {
     let cleaned: String = external_id
         .chars()
         .filter(|character| character.is_ascii_alphanumeric())
+        .take(32)
         .collect();
 
+    let mut hasher = Sha256::new();
+    hasher.update(external_id.as_bytes());
+    let hash_prefix = &hex::encode(hasher.finalize())[..12];
+
     if cleaned.is_empty() {
-        "pelanggan".to_string()
+        format!("pelanggan-{hash_prefix}")
     } else {
-        cleaned
+        format!("{cleaned}-{hash_prefix}")
     }
 }

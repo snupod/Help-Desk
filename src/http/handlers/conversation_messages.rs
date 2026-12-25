@@ -22,6 +22,10 @@ pub async fn store(
     let user_ref: &User = &user;
     user_ref.authorize(ConversationPolicy::reply, &conversation).await?;
 
+    if conversation.status == ConversationStatus::Closed {
+        laravel::abort!(422, "Percakapan sudah ditutup.");
+    }
+
     let is_owner = conversation.customer_id == user.id;
 
     let message = create!(Message {

@@ -96,7 +96,7 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         .count()
         .await?;
 
-    let cutoff = laravel::now().timestamp().minus(13.days());
+    let cutoff = laravel::now().timestamp().minus(14.days());
     let recent = Ticket::query().filter(Ticket::created_at.ge(cutoff)).get().await?;
 
     let mut per_day: HashMap<String, u64> = HashMap::new();

@@ -37,9 +37,13 @@ export default function Show({ conversation, messages }: Props) {
     const allMessages = useMemo(() => {
         const byId = new Map<number, Message>();
         for (const message of messages) byId.set(message.id, message);
-        for (const message of liveMessages) byId.set(message.id, message);
+        for (const message of liveMessages) {
+            if (message.conversation_id === conversation.id) {
+                byId.set(message.id, message);
+            }
+        }
         return [...byId.values()].sort((a, b) => a.id - b.id);
-    }, [messages, liveMessages]);
+    }, [messages, liveMessages, conversation.id]);
 
     const appendLive = useCallback((message: Message) => {
         setLiveMessages((current) =>
@@ -48,6 +52,8 @@ export default function Show({ conversation, messages }: Props) {
     }, []);
 
     useEffect(() => {
+        setLiveMessages([]);
+        setStreamState('menghubungkan');
         const source = new EventSource(`/chat/${conversation.id}/stream`);
 
         source.addEventListener('ready', () => setStreamState('terhubung'));
@@ -109,7 +115,7 @@ export default function Show({ conversation, messages }: Props) {
                             Bicara dengan agen
                         </Button>
                     )}
-                    {isStaff && conversation.status !== 'active' && (
+                    {isStaff && conversation.status !== 'active' && conversation.status !== 'closed' && (
                         <Button
                             onClick={() => router.post(`/chat/${conversation.id}/claim`, {}, { preserveScroll: true })}
                         >

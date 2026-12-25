@@ -10,6 +10,10 @@ pub async fn store(
     let user_ref: &User = &user;
     user_ref.authorize(ConversationPolicy::claim, &conversation).await?;
 
+    if conversation.status == ConversationStatus::Closed {
+        laravel::abort!(422, "Percakapan sudah ditutup.");
+    }
+
     update!(conversation {
         agent_id: user.id,
         status: ConversationStatus::Active,

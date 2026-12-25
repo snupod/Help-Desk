@@ -16,19 +16,21 @@ pub async fn tickets(Authenticated(user): Authenticated<User>) -> laravel::Resul
         let mut previous = String::new();
 
         loop {
-            let latest = {
-                let mut query = Ticket::query().latest(Ticket::updated_at);
+            let (count, latest) = {
+                let mut count_query = Ticket::query();
+                let mut latest_query = Ticket::query().latest(Ticket::updated_at).latest(Ticket::id);
 
                 if !is_staff {
-                    query = query.filter(Ticket::customer_id.eq(customer_id));
+                    count_query = count_query.filter(Ticket::customer_id.eq(customer_id));
+                    latest_query = latest_query.filter(Ticket::customer_id.eq(customer_id));
                 }
 
-                query.first().await?
+                (count_query.count().await?, latest_query.first().await?)
             };
 
             let fingerprint = match latest {
-                Some(ticket) => format!("{}:{}", ticket.id, ticket.updated_at),
-                None => "empty".to_string(),
+                Some(ticket) => format!("{count}:{}:{}", ticket.id, ticket.updated_at),
+                None => format!("{count}:empty"),
             };
 
             if !previous.is_empty() && fingerprint != previous {

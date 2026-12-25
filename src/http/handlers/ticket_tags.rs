@@ -29,7 +29,13 @@ pub async fn store(
 
     let tag = match Tag::query().filter(Tag::name.eq(&name)).first().await? {
         Some(tag) => tag,
-        None => create!(Tag { name: &name }).await?,
+        None => match create!(Tag { name: &name }).await {
+            Ok(tag) => tag,
+            Err(err) if laravel::db::is_unique_violation(&err) => {
+                Tag::query().filter(Tag::name.eq(&name)).first_or_fail().await?
+            }
+            Err(err) => return Err(err),
+        },
     };
 
     if ticket
@@ -39,8 +45,10 @@ pub async fn store(
         .first()
         .await?
         .is_none()
+        && let Err(err) = ticket.tags().attach(&tag).await
+        && !laravel::db::is_unique_violation(&err)
     {
-        ticket.tags().attach(&tag).await?;
+        return Err(err);
     }
 
     Ok(Redirect::back())

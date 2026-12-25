@@ -75,6 +75,8 @@ async fn handle_command(interaction: Interaction) -> laravel::Result<Value> {
 
             let description = option(&data.options, "deskripsi")
                 .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
                 .map(str::to_owned)
                 .unwrap_or_else(|| subject.clone());
 

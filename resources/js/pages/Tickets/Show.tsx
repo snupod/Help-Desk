@@ -14,7 +14,7 @@ import {
     X,
 } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { PriorityBadge, TicketStatusBadge } from '../../components/badges';
 import SlaBadge, { slaDueAt } from '../../components/sla-badge';
@@ -101,6 +101,16 @@ export default function Show({ ticket, replies, events, agents, tags, canned_res
         agent_id: ticket.agent_id as number | null,
     });
 
+    const { setData: setPropertyData } = properties;
+
+    useEffect(() => {
+        setPropertyData({
+            status: ticket.status,
+            priority: ticket.priority,
+            agent_id: ticket.agent_id,
+        });
+    }, [ticket.status, ticket.priority, ticket.agent_id, setPropertyData]);
+
     const reply = useForm({ content: '', is_internal: false });
     const tagForm = useForm({ name: '' });
 
@@ -130,8 +140,10 @@ export default function Show({ ticket, replies, events, agents, tags, canned_res
         });
     }
 
-    const authorName = (id: number | null) =>
-        agents.find((agent) => agent.id === id)?.name ?? (id ? `Pengguna #${id}` : 'Sistem');
+    const authorName = (id: number | null) => {
+        if (id === ticket.customer_id) return `Pelanggan #${ticket.customer_id}`;
+        return agents.find((agent) => agent.id === id)?.name ?? (id ? `Pengguna #${id}` : 'Sistem');
+    };
 
     return (
         <AppLayout>
@@ -191,7 +203,13 @@ export default function Show({ ticket, replies, events, agents, tags, canned_res
                                     author={authorName(entry.author_id)}
                                     content={entry.content}
                                     at={entry.created_at}
-                                    variant={entry.is_internal ? 'internal' : 'agent'}
+                                    variant={
+                                        entry.is_internal
+                                            ? 'internal'
+                                            : entry.author_id === ticket.customer_id
+                                              ? 'customer'
+                                              : 'agent'
+                                    }
                                 />
                             ))}
                         </CardContent>
@@ -373,7 +391,15 @@ export default function Show({ ticket, replies, events, agents, tags, canned_res
                                                 </option>
                                             ))}
                                         </Select>
+                                        {properties.errors.agent_id && (
+                                            <p className="text-sm text-destructive">{properties.errors.agent_id}</p>
+                                        )}
                                     </div>
+                                    {(properties.errors.status || properties.errors.priority) && (
+                                        <p className="text-sm text-destructive">
+                                            {properties.errors.status ?? properties.errors.priority}
+                                        </p>
+                                    )}
                                     <Button type="submit" className="w-full" disabled={properties.processing}>
                                         {properties.processing ? 'Menyimpan…' : 'Simpan properti'}
                                     </Button>

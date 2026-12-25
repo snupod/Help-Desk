@@ -25,7 +25,7 @@ export default function RealtimeNotifications({ user }: { user: PilotUser }) {
     const channel = user.role === 'customer' ? `users.${user.id}` : 'staff';
 
     useEcho<MessageCreatedPayload>(channel, 'MessageCreated', (payload) => {
-        if (payload.message.sender_type === 'agent') return;
+        if (payload.message.sender_id === user.id) return;
 
         showNotification('Pesan baru', payload.message.content.slice(0, 120));
     });
